@@ -197,6 +197,47 @@ For rebuilding or editing with IPSwitch-style tooling:
 - Only the main `main` NSO is patched. No game files are modified or redistributed.
 - The patch was developed by static analysis of the executable. Back up your saves.
 
+## Known limitations
+
+This patch works at the engine level only. It unlocks the frame rate and makes the engine
+measure real elapsed time, so anything that scales by delta behaves correctly. It does **not**
+touch gameplay code that assumes a fixed 30 Hz step, and Pikmin 4 has a number of such places.
+
+They were mapped out in detail by gallongg (milkywaysheriff) for
+[Pikmin 4 – Eden Enhancements](https://github.com/milkywaysheriff/pikmin4-eden-enhancements),
+whose "Pikmin Movement and Timers" patch fixes, among others:
+
+- the Pikmin follow/path progress check and its recovery counter, which decays by a hardcoded
+  1/60 per update
+- RideOn — jumping onto and riding Oatchi — including a gravity term that decrements by a
+  fixed per-30 Hz-step amount
+- the Follow update and the contact helpers, which take no delta argument at all
+- a target-speed estimate built on a hardcoded 30.0 factor
+
+That work targets game version **1.1.1** (the Switch 1 build) and is implemented with
+code-cave trampolines, so none of its offsets carry over to the 2.0.0 Switch 2 Edition binary
+this patch targets. [Cristonimus/pikmin4-fps-switch2](https://github.com/Cristonimus/pikmin4-fps-switch2)
+ports that mod to kaiHEN, also for 1.1.1 only.
+
+Whether 2.0.0 still has all of these is **unverified**. The telltale constants are present in
+this binary — the 29.999998 reciprocal of a 30 Hz step, several 1/60 floats, and 97 hardcoded
+`fmov #30.0` instructions, though many of those are certainly unrelated. That is circumstantial
+evidence, not a trace to the specific functions.
+
+Testing so far: Pikmin follow and ride Oatchi normally, and combat works, over short sessions.
+Not yet verified: long walks with a large squad, and carriers hauling objects over long routes
+— the cases most likely to expose a per-frame progress check. Reports welcome.
+
+---
+
+## Credits
+
+- Frame rate analysis and patches for 2.0.0: this repository.
+- The gameplay timing analysis referenced under Known limitations is gallongg's
+  (milkywaysheriff), from Pikmin 4 – Eden Enhancements. No code from that mod is included here.
+
+---
+
 ## Disclaimer
 
 For use with your own legally obtained copy of the game. This repository contains only a patch
