@@ -1,0 +1,23 @@
+@nsobid-D3A417650133546A11EDFB4EF0FE70B9
+# Pikmin 4 Switch 2 Edition - 60 FPS v5
+@enabled
+// NVN present interval -> 1
+003FA824 35008052
+// engine frame cap -> 60.0f
+003FEA28 084EA8520801271E1F2003D51F2003D5
+// bo override CurrentTime (bUseFixedFrameRate)
+003FEBAC 07000014
+// bo nhanh bUseFixedFrameRate
+003FED84 A6FFFF17
+// bo override LastTime
+003FEDFC 1F2003D5
+// DynamicRes FrameTimeBudget 33.3 -> 16.625 ms
+001FEC10 A830A8520801271E
+// bo nhanh FApp::UseFixedTimeStep (vong lap engine)
+003FE9BC 1F2003D5
+// WorldSettings delta: bo override 1/30 (#1)
+00AE2BD0 1F2003D5
+// WorldSettings delta: bo override 1/30 (#2) -> fmov s8,s0
+00AE2C20 0840201E
+// WorldSettings delta: bo override 1/30 (#3, offset cao -> IPS32)
+050D8830 1F2003D5

@@ -1,0 +1,188 @@
+# Pikmin 4 — Nintendo Switch 2 Edition — 60 FPS Patch
+
+An exefs patch that unlocks **Pikmin 4: Nintendo Switch 2 Edition + Dandori Academy** from its
+locked 30 FPS to 60 FPS, with correct game speed.
+
+The Switch 2 Edition raised the output resolution to 4K but kept the frame rate at 30 FPS.
+This patch removes the three separate frame rate locks in the executable and rewires the
+engine's clock so that rendering faster does not make the game run faster.
+
+> **Trade-off:** this trades resolution for frame rate. The game's own dynamic resolution
+> system is retargeted at 60 FPS, so in demanding scenes the internal render resolution will
+> drop (down to 50% of 4K, i.e. 1920×1080, still output at 3840×2160).
+
+---
+
+## Compatibility
+
+| | |
+|---|---|
+| Game | Pikmin 4 — Nintendo Switch 2 Edition + Dandori Academy |
+| Version | 2.0.0 |
+| Title ID | `0400B7C00933A000` |
+| `main` NSO BuildID | `D3A417650133546A11EDFB4EF0FE70B9` |
+
+The patch is tied to that BuildID. **A game update will change it and the patch will silently
+stop applying.** If a new version ships, the offsets must be found again.
+
+---
+
+## Installation
+
+### Atmosphère (console)
+
+Copy the `atmosphere` folder to the root of your SD card and merge it with the existing one:
+
+```
+sd:/atmosphere/exefs_patches/pikmin4_60fps/D3A417650133546A11EDFB4EF0FE70B900000000000000000000000000000000.ips
+```
+
+Reboot into CFW. The patch only applies to games launched through Atmosphère.
+
+### Emulators
+
+Import the mod, then **make sure you tick its checkbox** in the game's Add-Ons / Mods list —
+most emulators list a detected patch without enabling it. Restart the game afterwards; exefs
+patches are only applied while the NSO is being loaded.
+
+### Optional extra (`optional_ips32/`)
+
+One of the three delta-time overrides sits at a file offset above 16 MB, which cannot be
+expressed in a classic IPS record. It is shipped separately in **IPS32** format
+(`PATCH32` / `EEOF`).
+
+Only install it if you still see something running at double speed after the main patch.
+If installing it makes the game drop back to 30 FPS, your loader does not support IPS32 —
+delete it.
+
+---
+
+## What the patch changes
+
+All offsets are file offsets in the decompressed NSO (virtual address + `0x100`).
+
+| File offset | Original | Patched | Purpose |
+|---|---|---|---|
+| `0x1FEC10` | `ldr x8,[x8,#0x768]` / `ldr s8,[x8,#4]` | `mov w8,#0x41850000` / `fmov s8,w8` | `r.DynamicRes.FrameTimeBudget` 33.3 ms → 16.625 ms |
+| `0x3FA824` | `csinc w21,w9,wzr,ge` | `mov w21,#1` | NVN present interval → 1 |
+| `0x3FE9BC` | `cbnz w23,#0x3fecd0` | `nop` | Skip the `FApp::UseFixedTimeStep` branch |
+| `0x3FEA28` | `ldrb`/`ldr`/`tst`/`fcsel` | `mov w8,#0x42700000` / `fmov s8,w8` / `nop` / `nop` | Engine frame cap → 60.0 fps |
+| `0x3FEBAC` | `tbz w8,#6,#0x3feac8` | `b #0x3feac8` | Skip `bUseFixedFrameRate` CurrentTime override |
+| `0x3FED84` | `tbz w8,#6,#0x3feb1c` | `b #0x3feb1c` | Skip `bUseFixedFrameRate` branch |
+| `0x3FEDFC` | `tbnz w8,#6,#0x3fee28` | `nop` | Skip fixed-delta LastTime override |
+| `0xAE2BD0` | `fcsel s0,s1,s0,ne` | `nop` | Keep real delta time (world settings #1) |
+| `0xAE2C20` | `fcsel s8,s1,s0,ne` | `fmov s8,s0` | Keep real delta time (world settings #2) |
+| `0x50D8830` | `fcsel s0,s1,s0,ne` | `nop` | Keep real delta time (world settings #3) — *IPS32 only* |
+
+---
+
+## How it works
+
+Pikmin 4 runs on Unreal Engine 4 (the internal project prefix in the binary is `C4`, for
+"Carrot4"). Three independent mechanisms kept it at 30 FPS, and removing one only exposes
+the next.
+
+### 1. Vsync present interval
+
+The game programs NVN with a present interval of 2 — the display only flips every second
+scanout. The value comes from the `rhi.SyncInterval` console variable, clamped and passed to
+`nvnWindowSetPresentInterval` and `nn::vi::SetLayerExtendedSwapInterval`. The patch forces the
+final computed interval to 1.
+
+### 2. Engine frame cap
+
+`UEngine::UpdateTimeAndHandleMaxTickRate` picks a cap from either `GetMaxTickRate()` or
+`FixedFrameRate` when `bUseFixedFrameRate` is set, then sleeps to hold it. The patch forces
+that cap to `60.0f`.
+
+### 3. Dynamic resolution
+
+This is the one that is easy to miss. Dynamic resolution does not cap the frame rate — it
+**raises the internal resolution until the GPU fills its frame time budget**, and that budget
+defaults to 33.3 ms. With locks 1 and 2 removed, the game simply rendered at a higher
+resolution and stayed at 30 FPS. Menus had no GPU load to scale against, which is why they hit
+60 FPS while gameplay did not.
+
+The patch sets the budget to 16.625 ms, so the heuristic now scales resolution *down* to hold
+60 FPS. `r.DynamicRes.MinScreenPercentage` is 50, so the internal resolution can drop to half
+of 4K before the frame rate starts to suffer.
+
+### 4. Game speed (the double-speed problem)
+
+Frame rate and simulation speed are separate axes. The game uses a **fixed timestep**: a
+`UFixedFrameRateCustomTimeStep` set to `FPS_30` writes `FApp::FixedDeltaTime = 1/30`, and every
+frame advances the world by exactly that much regardless of how much real time passed. Correct
+at 30 FPS; at 60 FPS the world advances two seconds per second.
+
+Delta time flows through two layers, and this is what makes it tricky:
+
+```
+  engine loop                        world tick
+  ───────────                        ──────────
+  FApp::DeltaTime  ───────────►  AWorldSettings::FixupDeltaSeconds  ───►  gameplay
+         ▲                                      ▲
+         │ UseFixedTimeStep?                    │ flag ? FApp::FixedDeltaTime : delta
+         │ (0x3FE9BC)                           │ (the three fcsel)
+```
+
+Patching only the engine loop is not enough: `FixupDeltaSeconds` sits downstream and overwrites
+the corrected value with `FApp::FixedDeltaTime` a step later. Each of the three variants of that
+function ends in a single instruction:
+
+```asm
+fcsel s0, s1, s0, ne    ; s1 = (float)FApp::FixedDeltaTime (1/30), s0 = the real delta
+```
+
+The correct value is already in `s0` — the caller passed it in. Removing the `fcsel` is enough;
+no constant needs to be loaded and no instruction needs to be inserted.
+
+With real delta time, frame rate and game speed are fully decoupled: a frame rate dip shows up
+as stutter rather than slow motion.
+
+---
+
+## pchtxt
+
+For rebuilding or editing with IPSwitch-style tooling:
+
+```
+@nsobid-D3A417650133546A11EDFB4EF0FE70B9
+# Pikmin 4 - Nintendo Switch 2 Edition - 60 FPS
+@enabled
+// r.DynamicRes.FrameTimeBudget 33.3ms -> 16.625ms
+001FEC10 A830A8520801271E
+// NVN present interval -> 1
+003FA824 35008052
+// skip FApp::UseFixedTimeStep branch
+003FE9BC 1F2003D5
+// engine frame cap -> 60.0f
+003FEA28 084EA8520801271E1F2003D51F2003D5
+// skip bUseFixedFrameRate CurrentTime override
+003FEBAC 07000014
+// skip bUseFixedFrameRate branch
+003FED84 A6FFFF17
+// skip fixed-delta LastTime override
+003FEDFC 1F2003D5
+// world settings delta override #1
+00AE2BD0 1F2003D5
+// world settings delta override #2
+00AE2C20 0840201E
+// world settings delta override #3 (requires IPS32)
+050D8830 1F2003D5
+```
+
+---
+
+## Known issues and notes
+
+- **Resolution drops in heavy scenes.** Expected — that is the trade being made. If you prefer
+  sharpness, raise the budget at `0x1FEC10` (e.g. `0x41A00000` = 20 ms targets roughly 50 FPS).
+- **Not every area will hold a solid 60 FPS.** Once dynamic resolution hits its 50% floor, the
+  frame rate drops instead.
+- Only the main `main` NSO is patched. No game files are modified or redistributed.
+- The patch was developed by static analysis of the executable. Back up your saves.
+
+## Disclaimer
+
+For use with your own legally obtained copy of the game. This repository contains only a patch
+file — no game code, assets, or keys. Not affiliated with or endorsed by Nintendo.
