@@ -13,6 +13,21 @@ engine's clock so that rendering faster does not make the game run faster.
 
 ---
 
+## Demo
+
+Captured in handheld mode with an on-screen overlay showing the NVN frame rate, 1% low,
+internal resolution and frame time.
+
+![Pikmin 4 title screen running at 60 FPS](screenshots/title-60fps.jpg)
+
+> Title screen — **60 FPS**, 16.7 ms frame time, 1% low 58 FPS, 1920×1080
+
+![Pikmin 4 gameplay running at 60 FPS](screenshots/gameplay-60fps.jpg)
+
+> Gameplay — **60 FPS**, 16.8 ms frame time, 1% low 49 FPS, 1920×1080
+
+---
+
 ## Compatibility
 
 | | |
