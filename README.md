@@ -44,12 +44,12 @@ stop applying.** If a new version ships, the offsets must be found again.
 
 ## Installation
 
-### Atmosphère (console)
+### kaihen (console)
 
 Copy the `atmosphere` folder to the root of your SD card and merge it with the existing one:
 
 ```
-sd:/atmosphere/exefs_patches/pikmin4_60fps/D3A417650133546A11EDFB4EF0FE70B900000000000000000000000000000000.ips
+sd:/kaihen/exefs_patches/pikmin4_60fps/D3A417650133546A11EDFB4EF0FE70B900000000000000000000000000000000.ips
 ```
 
 Reboot into CFW. The patch only applies to games launched through Atmosphère.
