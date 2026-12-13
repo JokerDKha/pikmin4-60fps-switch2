@@ -22,8 +22,6 @@
 00AE2BD0 1F2003D5
 // world delta override #2
 00AE2C20 0840201E
-// world delta override #3
-050D8830 1F2003D5
 // stuck timer += real delta
 031F6208 4F2F3897
 // stuck timer += real delta

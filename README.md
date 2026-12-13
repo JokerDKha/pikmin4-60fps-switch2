@@ -44,38 +44,48 @@ stop applying.** If a new version ships, the offsets must be found again.
 
 ## Installation
 
-### kaihen (console)
+The patch comes in three forms. They apply the same changes; pick the one your loader reads.
 
-Copy the `kaihen` folder to the root of your SD card and merge it with the existing one:
-
-```
-sd:/kaihen/exefs_patches/pikmin4_60fps/D3A417650133546A11EDFB4EF0FE70B900000000000000000000000000000000.ips
-```
-
-Reboot into CFW. The patch only applies to games launched through Atmosphère.
+| File | Patches | Use when |
+|---|---|---|
+| `pikmin4-60fps.pchtxt` | **25** | Your loader reads pchtxt. **Recommended** — this is the full set. |
+| `kaihen/exefs_patches/pikmin4_60fps/<BuildID>.ips` | 11 | Loader only reads classic IPS. 60 FPS and correct game speed; no Pikmin fixes. |
+| `tools/patch_pikmin4_main.py` | 25 | Patch the executable directly, for loaders that take a replacement `main`. |
 
 ### Emulators
 
-Import the mod, then **make sure you tick its checkbox** in the game's Add-Ons / Mods list —
-most emulators list a detected patch without enabling it. Restart the game afterwards; exefs
-patches are only applied while the NSO is being loaded.
+Put the file in the mod's `exefs` folder, e.g.
 
-### Full patch set (optional)
+```
+load/0400B7C00933A000/pikmin4_60fps/exefs/pikmin4-60fps.pchtxt
+```
 
-The `.ips` above carries 11 of the 26 patches — everything needed for 60 FPS at the correct
-game speed. The remaining 15, which fix Pikmin movement, sit at file offsets above 16 MB and a
-classic IPS record cannot address them.
+Then open the game's Add-Ons / Mods list and **tick the checkbox** — a detected patch is usually
+listed without being enabled. Keep only one of the three files in that folder; two of them
+applied together patch the same offsets twice.
 
-To apply all 26, patch the executable directly with `tools/patch_pikmin4_main.py`:
+### Console
+
+```
+sd:/kaihen/exefs_patches/pikmin4_60fps/<BuildID>.ips
+```
+
+Reboot afterwards.
+
+### Patching the executable directly
 
 ```sh
 python3 tools/patch_pikmin4_main.py /path/to/original/main -o main
+python3 tools/patch_pikmin4_main.py --verify /path/to/patched/main    # report what a file contains
 ```
 
-No dependencies — the LZ4 decoder is built in. Drop the resulting `main` into the mod's `exefs`
-folder (and remove the `.ips`, or they will both be applied). The script verifies the BuildID
-and every site's original bytes, and writes nothing if anything does not match.
-`pikmin4-60fps.pchtxt` carries the same 26 patches for loaders that read that format.
+No dependencies; the LZ4 decoder is built in. The script checks the BuildID and every site's
+original bytes, and writes nothing if anything does not match.
+
+Note: a replacement `main` produced this way is an uncompressed NSO (~127 MB). On at least one
+emulator it loaded and ran, but the game behaved as if the time patches were absent — the same
+patches applied as `.ips` or `.pchtxt` worked correctly. If you have the choice, prefer a patch
+file over a replacement executable.
 
 ---
 
@@ -220,36 +230,46 @@ For rebuilding or editing with IPSwitch-style tooling:
 
 ## Known limitations
 
-This patch works at the engine level only. It unlocks the frame rate and makes the engine
-measure real elapsed time, so anything that scales by delta behaves correctly. It does **not**
-touch gameplay code that assumes a fixed 30 Hz step, and Pikmin 4 has a number of such places.
+### Cutscenes still run at double speed
 
-They were mapped out in detail by gallongg (milkywaysheriff) for
-[Pikmin 4 – Eden Enhancements](https://github.com/milkywaysheriff/pikmin4-eden-enhancements),
-whose "Pikmin Movement and Timers" patch fixes, among others:
+Gameplay runs at the correct speed, but Level Sequence cutscenes — picture **and audio** — play
+at 2x. The audio confirms it is the sequence timeline advancing twice as fast, not just
+animation.
 
-- the Pikmin follow/path progress check and its recovery counter, which decays by a hardcoded
-  1/60 per update
-- RideOn — jumping onto and riding Oatchi — including a gravity term that decrements by a
-  fixed per-30 Hz-step amount
-- the Follow update and the contact helpers, which take no delta argument at all
-- a target-speed estimate built on a hardcoded 30.0 factor
+The cause is almost certainly the game's own console variable
+**`r.C4.EnableLevelSequenceFixedDeltaTime`**. It is not an Unreal Engine feature; Nintendo added
+it. For the Switch 1 build, gallongg's Eden Enhancements disables it at runtime, along with
+`C4.UseAppDeltaTime` and `C4.TickFixedFrame`.
 
-That work targets game version **1.1.1** (the Switch 1 build) and is implemented with
-code-cave trampolines, so none of its offsets carry over to the 2.0.0 Switch 2 Edition binary
-this patch targets. [Cristonimus/pikmin4-fps-switch2](https://github.com/Cristonimus/pikmin4-fps-switch2)
-ports that mod to kaiHEN, also for 1.1.1 only.
+What is known about it in the 2.0.0 binary, for anyone who wants to continue:
 
-Whether 2.0.0 still has all of these is **unverified**. The telltale constants are present in
-this binary — the 29.999998 reciprocal of a 30 Hz step, several 1/60 floats, and 97 hardcoded
-`fmov #30.0` instructions, though many of those are certainly unrelated. That is circumstantial
-evidence, not a trace to the specific functions.
+| | |
+|---|---|
+| Name string (UTF-16) | `0x696E308` |
+| Registered at | `0x5590E1C`, `RegisterConsoleVariable(..., default = 1, ...)` |
+| `TConsoleVariableData*` stored at | `0x8CE1C68` |
+| Cached by `FindConsoleVariable` + `AsVariableInt` at | `0x845D44` and `0xEF281C`, into object fields `+0xA88` and `+0x100` |
 
-Testing so far: Pikmin follow and ride Oatchi normally, and combat works, over short sessions.
-Not yet verified: long walks with a large squad, and carriers hauling objects over long routes
-— the cases most likely to expose a per-frame progress check. Reports welcome.
+Four approaches were tried and none worked: changing the registered default to 0; renaming the
+string so the packaged config cannot match it; redirecting both cached pointers to a zeroed
+block; and patching several engine-side delta paths. The game's config appears to set the value
+after registration, and the consumers were not located — object offsets `+0xA88` and `+0x100`
+have 241 and far more references respectively, which is too many to narrow down by static
+analysis alone.
 
----
+Eden's approach was a code hook that runs after config load and writes `0` into the variable's
+shadow array. That is the path that is known to work, and it needs a late-running hook site that
+has not been identified in this build.
+
+### Pikmin movement fixes are unverified
+
+The 14 Pikmin patches address a real mechanism found in this binary — seven stuck-timers that
+add a hardcoded `1/30` per frame, and three distance thresholds that are not scaled by delta, so
+at 60 FPS a walking Pikmin covers half the expected distance and is counted as stuck. The patches
+are included in the pchtxt and the script, but their effect in play has not been confirmed.
+
+Reports welcome, especially: a large squad walking a long distance, and carriers hauling objects
+back to the Onion.
 
 ## Credits
 

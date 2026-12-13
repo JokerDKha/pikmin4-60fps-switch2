@@ -49,7 +49,6 @@ PATCHES = [
  (0x3fecfc, "68093037", "1f2003d5", "skip LastTime override"),
  (0xae2ad0, "201c201e", "1f2003d5", "world delta override #1"),
  (0xae2b20, "281c201e", "0840201e", "world delta override #2"),
- (0x50d8730, "201c201e", "1f2003d5", "world delta override #3"),
  (0x31f6108, "01fd4abd", "4f2f3897", "stuck timer += real delta"),
  (0x31f6250, "01fd4abd", "fd2e3897", "stuck timer += real delta"),
  (0x31f63c8, "01fd4abd", "9f2e3897", "stuck timer += real delta"),
@@ -71,6 +70,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("input"); ap.add_argument("-o","--output",default="main")
     ap.add_argument("--force",action="store_true",help="patch even if a site does not match")
+    ap.add_argument("--verify",action="store_true",
+                    help="only report which patches a file already contains; write nothing")
+    ap.add_argument("--no-pikmin",action="store_true",
+                    help="apply only the 12 frame-rate/speed patches, skip the Pikmin movement fixes")
     a = ap.parse_args()
 
     d = open(a.input,"rb").read()
@@ -93,8 +96,22 @@ def main():
     text = out[0]
     print("Segments: text %d, rodata %d, data %d bytes" % tuple(len(b) for b in out))
 
+    if a.verify:
+        n_on=n_off=n_bad=0
+        print("\n%-12s %-56s %s" % ("OFFSET","PATCH","STATE"))
+        for va, old, new, why in PATCHES:
+            cur = bytes(text[va:va+len(old)//2]).hex()
+            st = "APPLIED" if cur==new else ("original" if cur==old else "UNKNOWN %s"%cur)
+            n_on += cur==new; n_off += cur==old; n_bad += (cur!=new and cur!=old)
+            print("  0x%07X  %-56s %s" % (va+0x100, why, st))
+        print("\n%d applied, %d still original, %d unknown  (of %d)" % (n_on,n_off,n_bad,len(PATCHES)))
+        return
+    patches = PATCHES
+    if a.no_pikmin:
+        patches = [p for p in PATCHES if "stuck" not in p[3] and "trampoline" not in p[3]]
+        print("Applying %d of %d patches (Pikmin fixes skipped)." % (len(patches), len(PATCHES)))
     bad = 0; already = 0
-    for va, old, new, why in PATCHES:
+    for va, old, new, why in patches:
         cur = bytes(text[va:va+len(old)//2]).hex()
         if cur == new:
             already += 1; continue
@@ -103,7 +120,7 @@ def main():
             if not a.force: continue
         text[va:va+len(new)//2] = bytes.fromhex(new)
         print("  ok  %#x  %-46s %s" % (va, why, new))
-    if already == len(PATCHES):
+    if already == len(patches):
         sys.exit("\nThis file is ALREADY PATCHED - all %d sites carry the patched bytes.\n"
                  "You dropped the output of a previous run. Use the ORIGINAL 'main' from the\n"
                  "game's exefs dump instead." % already)
