@@ -46,7 +46,7 @@ stop applying.** If a new version ships, the offsets must be found again.
 
 ### kaihen (console)
 
-Copy the `atmosphere` folder to the root of your SD card and merge it with the existing one:
+Copy the `kaihen` folder to the root of your SD card and merge it with the existing one:
 
 ```
 sd:/kaihen/exefs_patches/pikmin4_60fps/D3A417650133546A11EDFB4EF0FE70B900000000000000000000000000000000.ips
