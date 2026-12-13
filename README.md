@@ -60,15 +60,22 @@ Import the mod, then **make sure you tick its checkbox** in the game's Add-Ons /
 most emulators list a detected patch without enabling it. Restart the game afterwards; exefs
 patches are only applied while the NSO is being loaded.
 
-### Optional extra (`optional_ips32/`)
+### The second patch folder
 
-One of the three delta-time overrides sits at a file offset above 16 MB, which cannot be
-expressed in a classic IPS record. It is shipped separately in **IPS32** format
-(`PATCH32` / `EEOF`).
+The patch ships as **two** folders, and you need both:
 
-Only install it if you still see something running at double speed after the main patch.
-If installing it makes the game drop back to 30 FPS, your loader does not support IPS32 —
-delete it.
+```
+kaihen/exefs_patches/pikmin4_60fps/<BuildID>.ips          9 writes, classic IPS
+kaihen/exefs_patches/pikmin4_60fps_delta3/<BuildID>.ips32 1 write,  IPS32
+```
+
+One of the three delta-time overrides sits at a file offset above 16 MB, which a classic IPS
+record cannot address, so it needs IPS32 and lives in its own folder. Leaving it out makes
+different subsystems disagree about how much time has passed — the game can still run at
+double speed in places, and Pikmin may stand around instead of walking.
+
+If after installing both the game drops back to 30 FPS, your loader ignored one of the files;
+remove the `_delta3` folder and report it.
 
 ---
 
