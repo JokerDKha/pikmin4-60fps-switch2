@@ -1,23 +1,56 @@
 @nsobid-D3A417650133546A11EDFB4EF0FE70B9
-# Pikmin 4 Switch 2 Edition - 60 FPS v5
+# Pikmin 4 SW2 Edition v2.0.0 - 60 FPS
+@flag offset_shift 0x100
 @enabled
+// trampoline: s1 = FApp::DeltaTime
+00001F44 E80F1FF8E8FA039001A143FD2140621EE80741F8C0035FD6
+// DynamicRes frame time budget 33.3 -> 16.625 ms
+001FEC10 A830A8520801271E
 // NVN present interval -> 1
 003FA824 35008052
-// engine frame cap -> 60.0f
-003FEA28 084EA8520801271E1F2003D51F2003D5
-// bo override CurrentTime (bUseFixedFrameRate)
-003FEBAC 07000014
-// bo nhanh bUseFixedFrameRate
-003FED84 A6FFFF17
-// bo override LastTime
-003FEDFC 1F2003D5
-// DynamicRes FrameTimeBudget 33.3 -> 16.625 ms
-001FEC10 A830A8520801271E
-// bo nhanh FApp::UseFixedTimeStep (vong lap engine)
+// skip FApp::UseFixedTimeStep branch
 003FE9BC 1F2003D5
-// WorldSettings delta: bo override 1/30 (#1)
+// engine frame cap -> 60 fps
+003FEA28 084EA8520801271E1F2003D51F2003D5
+// skip bUseFixedFrameRate CurrentTime override
+003FEBAC 07000014
+// skip bUseFixedFrameRate branch
+003FED84 A6FFFF17
+// skip LastTime override
+003FEDFC 1F2003D5
+// world delta override #1
 00AE2BD0 1F2003D5
-// WorldSettings delta: bo override 1/30 (#2) -> fmov s8,s0
+// world delta override #2
 00AE2C20 0840201E
-// WorldSettings delta: bo override 1/30 (#3, offset cao -> IPS32)
+// world delta override #3
 050D8830 1F2003D5
+// stuck timer += real delta
+031F6208 4F2F3897
+// stuck timer += real delta
+031F6350 FD2E3897
+// stuck timer += real delta
+031F64C8 9F2E3897
+// stuck timer += real delta
+031F6780 F12D3897
+// stuck timer += real delta
+031F67EC D62D3897
+// stuck timer += real delta
+03200688 2F063897
+// stuck timer += real delta
+03200C08 CF043897
+// threshold trampoline @0x34d04
+00034E04 E80F1FF8E20F1FFC0101271E48F903B002A143FD4240621E0A1E0614
+// threshold trampoline @0x1bc544
+001BC644 2108221E2108221E02D0271E2108221E2108221EE20741FCA31AF917
+// threshold trampoline @0x2fe8
+000030E8 E80741F8C0035FD6
+// stuck threshold x (30*dt)^2
+031F64B4 54FA3897
+// stuck threshold x (30*dt)^2
+031F676C A6F93897
+// stuck threshold x (30*dt)^2
+03200BF4 84D03897
+// UEngine ignores CustomTimeStep entirely -> engine clock always runs
+003FE96C 1F2003D5
+// break frozen-delta loop: engine always measures real time
+003FEFE4 1F832A39

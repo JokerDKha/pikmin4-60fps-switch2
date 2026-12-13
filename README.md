@@ -60,31 +60,46 @@ Import the mod, then **make sure you tick its checkbox** in the game's Add-Ons /
 most emulators list a detected patch without enabling it. Restart the game afterwards; exefs
 patches are only applied while the NSO is being loaded.
 
-### The second patch folder
+### Full patch set (optional)
 
-The patch ships as **two** folders, and you need both:
+The `.ips` above carries 11 of the 26 patches — everything needed for 60 FPS at the correct
+game speed. The remaining 15, which fix Pikmin movement, sit at file offsets above 16 MB and a
+classic IPS record cannot address them.
 
+To apply all 26, patch the executable directly with `tools/patch_pikmin4_main.py`:
+
+```sh
+python3 tools/patch_pikmin4_main.py /path/to/original/main -o main
 ```
-kaihen/exefs_patches/pikmin4_60fps/<BuildID>.ips          9 writes, classic IPS
-kaihen/exefs_patches/pikmin4_60fps_delta3/<BuildID>.ips32 1 write,  IPS32
-```
 
-One of the three delta-time overrides sits at a file offset above 16 MB, which a classic IPS
-record cannot address, so it needs IPS32 and lives in its own folder. Leaving it out makes
-different subsystems disagree about how much time has passed — the game can still run at
-double speed in places, and Pikmin may stand around instead of walking.
-
-If after installing both the game drops back to 30 FPS, your loader ignored one of the files;
-remove the `_delta3` folder and report it.
+No dependencies — the LZ4 decoder is built in. Drop the resulting `main` into the mod's `exefs`
+folder (and remove the `.ips`, or they will both be applied). The script verifies the BuildID
+and every site's original bytes, and writes nothing if anything does not match.
+`pikmin4-60fps.pchtxt` carries the same 26 patches for loaders that read that format.
 
 ---
 
 ## What the patch changes
 
-All offsets are file offsets in the decompressed NSO (virtual address + `0x100`).
+Offsets are file offsets in the decompressed NSO (virtual address + `0x100`).
+The first eleven are in the `.ips`; the rest need the patcher script.
 
-| File offset | Original | Patched | Purpose |
-|---|---|---|---|
+| File offset | Purpose |
+|---|---|
+| `0x1FEC10` | `r.DynamicRes.FrameTimeBudget` 33.3 ms → 16.625 ms |
+| `0x3FA824` | NVN present interval → 1 |
+| `0x3FE96C` | `UEngine` ignores its CustomTimeStep, so the engine clock runs |
+| `0x3FE9BC` | Skip the `FApp::UseFixedTimeStep` branch |
+| `0x3FEA28` | Engine frame cap → 60 fps |
+| `0x3FEBAC`, `0x3FED84`, `0x3FEDFC` | Skip the `bUseFixedFrameRate` time overrides |
+| `0x3FEFE4` | **Break the frozen-delta loop** (see below) |
+| `0xAE2BD0`, `0xAE2C20` | `AWorldSettings` keeps the real delta |
+| `0x50D8830` | The third delta override |
+| `0x1F44`, `0x30E8`, `0x34E04`, `0x1BC644` | Trampolines, written into inter-function padding |
+| `0x31F6208` … `0x3200C08` | Seven stuck-timers: `+= 1/30` per frame → `+= real delta` |
+| `0x31F64B4`, `0x31F676C`, `0x3200BF4` | Three stuck thresholds scaled by `(30·dt)²` |
+
+---|---|---|---|
 | `0x1FEC10` | `ldr x8,[x8,#0x768]` / `ldr s8,[x8,#4]` | `mov w8,#0x41850000` / `fmov s8,w8` | `r.DynamicRes.FrameTimeBudget` 33.3 ms → 16.625 ms |
 | `0x3FA824` | `csinc w21,w9,wzr,ge` | `mov w21,#1` | NVN present interval → 1 |
 | `0x3FE9BC` | `cbnz w23,#0x3fecd0` | `nop` | Skip the `FApp::UseFixedTimeStep` branch |
@@ -131,35 +146,34 @@ of 4K before the frame rate starts to suffer.
 
 ### 4. Game speed (the double-speed problem)
 
-Frame rate and simulation speed are separate axes. The game uses a **fixed timestep**: a
-`UFixedFrameRateCustomTimeStep` set to `FPS_30` writes `FApp::FixedDeltaTime = 1/30`, and every
-frame advances the world by exactly that much regardless of how much real time passed. Correct
-at 30 FPS; at 60 FPS the world advances two seconds per second.
+Frame rate and simulation speed are separate axes, and this is where the game put up the most
+resistance. It ships a `UFixedFrameRateCustomTimeStep` set to `FPS_30`, and several layers
+conspire to keep the simulation stepping at exactly 1/30 s per frame. At 60 FPS that means the
+world advances two seconds per second.
 
-Delta time flows through two layers, and this is what makes it tricky:
+Three of those layers are ordinary and were straightforward to remove: the engine consults its
+CustomTimeStep before doing anything else (`0x3FE96C`), it has a fixed-timestep branch
+(`0x3FE9BC`), and `AWorldSettings::FixupDeltaSeconds` overwrites whatever delta it is handed
+(`0xAE2BD0`, `0xAE2C20`, `0x50D8830`).
 
-```
-  engine loop                        world tick
-  ───────────                        ──────────
-  FApp::DeltaTime  ───────────►  AWorldSettings::FixupDeltaSeconds  ───►  gameplay
-         ▲                                      ▲
-         │ UseFixedTimeStep?                    │ flag ? FApp::FixedDeltaTime : delta
-         │ (0x3FE9BC)                           │ (the three fcsel)
-```
-
-Patching only the engine loop is not enough: `FixupDeltaSeconds` sits downstream and overwrites
-the corrected value with `FApp::FixedDeltaTime` a step later. Each of the three variants of that
-function ends in a single instruction:
+Removing all three changed nothing, because the real mechanism is a feedback loop:
 
 ```asm
-fcsel s0, s1, s0, ne    ; s1 = (float)FApp::FixedDeltaTime (1/30), s0 = the real delta
+003fe8e0  tbnz w8, #0, #0x3fecf8   ; flag at 0x8CEDAA0, set once at init
+...
+003fed00  ldr  d0, [x22, #0x740]   ; the PREVIOUS frame's DeltaTime
+003fee38  fsub d0, d10, d0         ; LastTime = CurrentTime - that delta
+003fee3c  str  d0, [x26, #0xa90]
+003fee40  b    #0x3fe8e8           ; delta = CurrentTime - LastTime
 ```
 
-The correct value is already in `s0` — the caller passed it in. Removing the `fcsel` is enough;
-no constant needs to be loaded and no instruction needs to be inserted.
+Every frame the engine rewrites `LastTime` so that the subtraction returns the delta it already
+had. The clock keeps ticking; nobody reads it. The value is pinned at 1/30 from the first frame
+and stays there forever.
 
-With real delta time, frame rate and game speed are fully decoupled: a frame rate dip shows up
-as stutter rather than slow motion.
+The flag that selects this path is written exactly once, at `0x3FEEE4`, from
+`FApp::UseFixedTimeStep`. Storing zero there instead is the entire fix — one instruction, and
+the engine measures real time again.
 
 ---
 
