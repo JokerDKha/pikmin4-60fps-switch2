@@ -299,8 +299,6 @@ back to the Onion.
 ## Credits
 
 - Frame rate analysis and patches for 2.0.0: this repository.
-- The cutscene fix — pinning the `0x3FEDFC` record as the cause and testing the build without
-  it — is JokerDKha's.
 - The Switch 1 gameplay timing analysis referenced above is gallongg's (milkywaysheriff), from
   Pikmin 4 – Eden Enhancements. No code from that mod is included here.
 
