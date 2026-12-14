@@ -46,7 +46,6 @@ PATCHES = [
  (0x3fe928, "68925e3961aa47bd1f011a72080c211e", "084ea8520801271e1f2003d51f2003d5", "engine frame cap -> 60 fps"),
  (0x3feaac, "e8003036", "07000014", "skip bUseFixedFrameRate CurrentTime override"),
  (0x3fec84, "c8f43736", "a6ffff17", "skip bUseFixedFrameRate branch"),
- (0x3fecfc, "68093037", "1f2003d5", "skip LastTime override"),
  (0xae2ad0, "201c201e", "1f2003d5", "world delta override #1"),
  (0xae2b20, "281c201e", "0840201e", "world delta override #2"),
  (0x31f6108, "01fd4abd", "4f2f3897", "stuck timer += real delta"),

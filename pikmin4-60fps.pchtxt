@@ -16,8 +16,6 @@
 003FEBAC 07000014
 // skip bUseFixedFrameRate branch
 003FED84 A6FFFF17
-// skip LastTime override
-003FEDFC 1F2003D5
 // world delta override #1
 00AE2BD0 1F2003D5
 // world delta override #2

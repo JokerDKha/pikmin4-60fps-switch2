@@ -44,25 +44,32 @@ stop applying.** If a new version ships, the offsets must be found again.
 
 ## Installation
 
-The patch comes in three forms. They apply the same changes; pick the one your loader reads.
+The patch comes in several forms. They apply the same 24 changes; pick the one your loader reads.
 
 | File | Patches | Use when |
 |---|---|---|
-| `pikmin4-60fps.pchtxt` | **25** | Your loader reads pchtxt. **Recommended** — this is the full set. |
-| `kaihen/exefs_patches/pikmin4_60fps/<BuildID>.ips` | 11 | Loader only reads classic IPS. 60 FPS and correct game speed; no Pikmin fixes. |
-| `tools/patch_pikmin4_main.py` | 25 | Patch the executable directly, for loaders that take a replacement `main`. |
+| `kaihen/exefs_patches/pikmin4_60fps/<BuildID>.ips` | **24** | IPS32 — the full set in one file. **Recommended.** |
+| `pikmin4-60fps.pchtxt` | 24 | Your loader reads pchtxt instead. Identical result. |
+| `tools/patch_pikmin4_main.py` | 24 | Patch the executable directly, for loaders that take a replacement `main`. |
+| `compat/exefs_patches/pikmin4_60fps/<BuildID>.ips` | 14 | Only if your loader rejects IPS32. Classic IPS offsets stop at 16 MB, so the Pikmin fixes are left out. |
+
+The recommended file uses the **IPS32** format: magic `IPS32`, 4-byte offsets, terminator `EEOF`,
+and still a `.ips` extension. Atmosphère and the emulators tested read it. Note that the magic is
+`IPS32` and *not* `PATCH32` — a file written with the wrong magic is silently ignored, which is
+exactly what happened to the first IPS32 builds of this patch.
 
 ### Emulators
 
-Put the file in the mod's `exefs` folder, e.g.
+Put one patch file in the mod's `exefs` folder, e.g.
 
 ```
-load/0400B7C00933A000/pikmin4_60fps/exefs/pikmin4-60fps.pchtxt
+load/0400B7C00933A000/pikmin4_60fps/exefs/D3A417650133546A11EDFB4EF0FE70B900000000000000000000000000000000.ips
+load/0400B7C00933A000/pikmin4_60fps/exefs/pikmin4-60fps.pchtxt                 # or this one
 ```
 
 Then open the game's Add-Ons / Mods list and **tick the checkbox** — a detected patch is usually
-listed without being enabled. Keep only one of the three files in that folder; two of them
-applied together patch the same offsets twice.
+listed without being enabled. Keep only one patch file in that folder; two of them applied
+together patch the same offsets twice.
 
 ### Console
 
@@ -82,17 +89,17 @@ python3 tools/patch_pikmin4_main.py --verify /path/to/patched/main    # report w
 No dependencies; the LZ4 decoder is built in. The script checks the BuildID and every site's
 original bytes, and writes nothing if anything does not match.
 
-Note: a replacement `main` produced this way is an uncompressed NSO (~127 MB). On at least one
-emulator it loaded and ran, but the game behaved as if the time patches were absent — the same
-patches applied as `.ips` or `.pchtxt` worked correctly. If you have the choice, prefer a patch
-file over a replacement executable.
+A replacement `main` produced this way is an uncompressed NSO (~127 MB), which is normal and
+loads fine. If a patched executable ever seems to do nothing, run `--verify` on the file the
+loader is actually reading before suspecting the patches: during development an older `main` left
+in the mod folder cost several hours of chasing the wrong bug.
 
 ---
 
 ## What the patch changes
 
 Offsets are file offsets in the decompressed NSO (virtual address + `0x100`).
-The first eleven are in the `.ips`; the rest need the patcher script.
+All 24 are present in the IPS32 file, the pchtxt and the patcher script alike.
 
 | File offset | Purpose |
 |---|---|
@@ -101,10 +108,9 @@ The first eleven are in the `.ips`; the rest need the patcher script.
 | `0x3FE96C` | `UEngine` ignores its CustomTimeStep, so the engine clock runs |
 | `0x3FE9BC` | Skip the `FApp::UseFixedTimeStep` branch |
 | `0x3FEA28` | Engine frame cap → 60 fps |
-| `0x3FEBAC`, `0x3FED84`, `0x3FEDFC` | Skip the `bUseFixedFrameRate` time overrides |
+| `0x3FEBAC`, `0x3FED84` | Skip the `bUseFixedFrameRate` time overrides |
 | `0x3FEFE4` | **Break the frozen-delta loop** (see below) |
 | `0xAE2BD0`, `0xAE2C20` | `AWorldSettings` keeps the real delta |
-| `0x50D8830` | The third delta override |
 | `0x1F44`, `0x30E8`, `0x34E04`, `0x1BC644` | Trampolines, written into inter-function padding |
 | `0x31F6208` … `0x3200C08` | Seven stuck-timers: `+= 1/30` per frame → `+= real delta` |
 | `0x31F64B4`, `0x31F676C`, `0x3200BF4` | Three stuck thresholds scaled by `(30·dt)²` |
@@ -116,10 +122,8 @@ The first eleven are in the `.ips`; the rest need the patcher script.
 | `0x3FEA28` | `ldrb`/`ldr`/`tst`/`fcsel` | `mov w8,#0x42700000` / `fmov s8,w8` / `nop` / `nop` | Engine frame cap → 60.0 fps |
 | `0x3FEBAC` | `tbz w8,#6,#0x3feac8` | `b #0x3feac8` | Skip `bUseFixedFrameRate` CurrentTime override |
 | `0x3FED84` | `tbz w8,#6,#0x3feb1c` | `b #0x3feb1c` | Skip `bUseFixedFrameRate` branch |
-| `0x3FEDFC` | `tbnz w8,#6,#0x3fee28` | `nop` | Skip fixed-delta LastTime override |
 | `0xAE2BD0` | `fcsel s0,s1,s0,ne` | `nop` | Keep real delta time (world settings #1) |
 | `0xAE2C20` | `fcsel s8,s1,s0,ne` | `fmov s8,s0` | Keep real delta time (world settings #2) |
-| `0x50D8830` | `fcsel s0,s1,s0,ne` | `nop` | Keep real delta time (world settings #3) — *IPS32 only* |
 
 ---
 
@@ -164,7 +168,7 @@ world advances two seconds per second.
 Three of those layers are ordinary and were straightforward to remove: the engine consults its
 CustomTimeStep before doing anything else (`0x3FE96C`), it has a fixed-timestep branch
 (`0x3FE9BC`), and `AWorldSettings::FixupDeltaSeconds` overwrites whatever delta it is handed
-(`0xAE2BD0`, `0xAE2C20`, `0x50D8830`).
+(`0xAE2BD0`, `0xAE2C20`).
 
 Removing all three changed nothing, because the real mechanism is a feedback loop:
 
@@ -185,6 +189,29 @@ The flag that selects this path is written exactly once, at `0x3FEEE4`, from
 `FApp::UseFixedTimeStep`. Storing zero there instead is the entire fix — one instruction, and
 the engine measures real time again.
 
+### 5. Cutscenes, and one patch too many
+
+Gameplay was correct after the fix above, but Level Sequence cutscenes — picture and audio —
+still ran at 2x. The cause turned out to be one of the patches in this set:
+
+```asm
+003fecf8  ldrb w8, [x19, #0x7a4]
+003fecfc  tbnz w8, #6, #0x3fee28   ; bit 6 -> interval = 1 / FrameRate field
+003fed00  ldr  d0, [x22, #0x740]   ;   else -> interval = the previous delta (frozen)
+003fed04  b    #0x3fee38
+```
+
+Both arms write `LastTime` so the next subtraction yields a chosen interval. Bit 6 picks the
+sequence's own frame rate from `[x19,#0x7a8]`; clearing it falls back to reusing the previous
+delta, which is the frozen-delta loop again. Patching the `tbnz` at `0x3FECFC` to `nop` forced
+every caller down the frozen arm unconditionally — so cutscenes were pinned to a 1/30 step while
+the engine presented at 60.
+
+Removing that one patch restores the branch and the cutscenes run at the correct speed. It had
+been added early, while hunting the double-speed bug from the wrong end, and it survived into the
+shipped set because gameplay never reached that code once `0x3FEEE4` was in place. **Deleting a
+patch, not adding one, was the fix.**
+
 ---
 
 ## pchtxt
@@ -193,28 +220,57 @@ For rebuilding or editing with IPSwitch-style tooling:
 
 ```
 @nsobid-D3A417650133546A11EDFB4EF0FE70B9
-# Pikmin 4 - Nintendo Switch 2 Edition - 60 FPS
+# Pikmin 4 SW2 Edition v2.0.0 - 60 FPS
+@flag offset_shift 0x100
 @enabled
-// r.DynamicRes.FrameTimeBudget 33.3ms -> 16.625ms
+// trampoline: s1 = FApp::DeltaTime
+00001F44 E80F1FF8E8FA039001A143FD2140621EE80741F8C0035FD6
+// DynamicRes frame time budget 33.3 -> 16.625 ms
 001FEC10 A830A8520801271E
 // NVN present interval -> 1
 003FA824 35008052
 // skip FApp::UseFixedTimeStep branch
 003FE9BC 1F2003D5
-// engine frame cap -> 60.0f
+// engine frame cap -> 60 fps
 003FEA28 084EA8520801271E1F2003D51F2003D5
 // skip bUseFixedFrameRate CurrentTime override
 003FEBAC 07000014
 // skip bUseFixedFrameRate branch
 003FED84 A6FFFF17
-// skip fixed-delta LastTime override
-003FEDFC 1F2003D5
-// world settings delta override #1
+// world delta override #1
 00AE2BD0 1F2003D5
-// world settings delta override #2
+// world delta override #2
 00AE2C20 0840201E
-// world settings delta override #3 (requires IPS32)
-050D8830 1F2003D5
+// stuck timer += real delta
+031F6208 4F2F3897
+// stuck timer += real delta
+031F6350 FD2E3897
+// stuck timer += real delta
+031F64C8 9F2E3897
+// stuck timer += real delta
+031F6780 F12D3897
+// stuck timer += real delta
+031F67EC D62D3897
+// stuck timer += real delta
+03200688 2F063897
+// stuck timer += real delta
+03200C08 CF043897
+// threshold trampoline @0x34d04
+00034E04 E80F1FF8E20F1FFC0101271E48F903B002A143FD4240621E0A1E0614
+// threshold trampoline @0x1bc544
+001BC644 2108221E2108221E02D0271E2108221E2108221EE20741FCA31AF917
+// threshold trampoline @0x2fe8
+000030E8 E80741F8C0035FD6
+// stuck threshold x (30*dt)^2
+031F64B4 54FA3897
+// stuck threshold x (30*dt)^2
+031F676C A6F93897
+// stuck threshold x (30*dt)^2
+03200BF4 84D03897
+// UEngine ignores CustomTimeStep entirely -> engine clock always runs
+003FE96C 1F2003D5
+// break frozen-delta loop: engine always measures real time
+003FEFE4 1F832A39
 ```
 
 ---
@@ -230,18 +286,14 @@ For rebuilding or editing with IPSwitch-style tooling:
 
 ## Known limitations
 
-### Cutscenes still run at double speed
+### Cutscenes (resolved in v1.1)
 
-Gameplay runs at the correct speed, but Level Sequence cutscenes — picture **and audio** — play
-at 2x. The audio confirms it is the sequence timeline advancing twice as fast, not just
-animation.
+Earlier releases played Level Sequence cutscenes at 2x, picture and audio. This is fixed — see
+*How it works → 5. Cutscenes, and one patch too many*. If you are running an older copy of this
+patch, update: the change is the removal of the `0x3FEDFC` record, nothing else.
 
-The cause is almost certainly the game's own console variable
-**`r.C4.EnableLevelSequenceFixedDeltaTime`**. It is not an Unreal Engine feature; Nintendo added
-it. For the Switch 1 build, gallongg's Eden Enhancements disables it at runtime, along with
-`C4.UseAppDeltaTime` and `C4.TickFixedFrame`.
-
-What is known about it in the 2.0.0 binary, for anyone who wants to continue:
+The console variable `r.C4.EnableLevelSequenceFixedDeltaTime` was suspected for a long time and
+turned out to be a dead end. Leaving the findings here in case they are useful to someone:
 
 | | |
 |---|---|
@@ -250,16 +302,8 @@ What is known about it in the 2.0.0 binary, for anyone who wants to continue:
 | `TConsoleVariableData*` stored at | `0x8CE1C68` |
 | Cached by `FindConsoleVariable` + `AsVariableInt` at | `0x845D44` and `0xEF281C`, into object fields `+0xA88` and `+0x100` |
 
-Four approaches were tried and none worked: changing the registered default to 0; renaming the
-string so the packaged config cannot match it; redirecting both cached pointers to a zeroed
-block; and patching several engine-side delta paths. The game's config appears to set the value
-after registration, and the consumers were not located — object offsets `+0xA88` and `+0x100`
-have 241 and far more references respectively, which is too many to narrow down by static
-analysis alone.
-
-Eden's approach was a code hook that runs after config load and writes `0` into the variable's
-shadow array. That is the path that is known to work, and it needs a late-running hook site that
-has not been identified in this build.
+Changing the registered default, renaming the string so the packaged config cannot match it, and
+redirecting both cached pointers to a zeroed block all had no effect on cutscene speed.
 
 ### Pikmin movement fixes are unverified
 
@@ -274,8 +318,11 @@ back to the Onion.
 ## Credits
 
 - Frame rate analysis and patches for 2.0.0: this repository.
-- The gameplay timing analysis referenced under Known limitations is gallongg's
-  (milkywaysheriff), from Pikmin 4 – Eden Enhancements. No code from that mod is included here.
+- The cutscene fix — identifying the `0x3FEDFC` record as the cause — came from a third party's
+  revision of this patch set, confirmed here by diffing it byte for byte against the 25-record
+  build. Credit for spotting it is theirs.
+- The Switch 1 gameplay timing analysis referenced above is gallongg's (milkywaysheriff), from
+  Pikmin 4 – Eden Enhancements. No code from that mod is included here.
 
 ---
 
