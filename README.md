@@ -286,25 +286,6 @@ For rebuilding or editing with IPSwitch-style tooling:
 
 ## Known limitations
 
-### Cutscenes (resolved in v1.1)
-
-Earlier releases played Level Sequence cutscenes at 2x, picture and audio. This is fixed — see
-*How it works → 5. Cutscenes, and one patch too many*. If you are running an older copy of this
-patch, update: the change is the removal of the `0x3FEDFC` record, nothing else.
-
-The console variable `r.C4.EnableLevelSequenceFixedDeltaTime` was suspected for a long time and
-turned out to be a dead end. Leaving the findings here in case they are useful to someone:
-
-| | |
-|---|---|
-| Name string (UTF-16) | `0x696E308` |
-| Registered at | `0x5590E1C`, `RegisterConsoleVariable(..., default = 1, ...)` |
-| `TConsoleVariableData*` stored at | `0x8CE1C68` |
-| Cached by `FindConsoleVariable` + `AsVariableInt` at | `0x845D44` and `0xEF281C`, into object fields `+0xA88` and `+0x100` |
-
-Changing the registered default, renaming the string so the packaged config cannot match it, and
-redirecting both cached pointers to a zeroed block all had no effect on cutscene speed.
-
 ### Pikmin movement fixes are unverified
 
 The 14 Pikmin patches address a real mechanism found in this binary — seven stuck-timers that
